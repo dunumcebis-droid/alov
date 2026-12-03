@@ -1027,7 +1027,8 @@ s_stock:function(i,q){
   var b=branch(bid);
   return{branch_id:bid,items:b?b.menu.map(function(it){
     var o={id:it.id,cat:it.cat,az:it.az,avail:it.avail?1:0};
-    if(it.variants.length>1)o.variants=it.variants.map(function(v){return{id:v.id,az:v.az,avail:vOn(v)?1:0}});
+    if(it.variants.length>1)o.variants=it.variants.map(function(v){return{id:v.id,az:v.az,avail:vOn(v)?1:0,price:v.price}});
+    else if(it.variants.length){o.price=it.variants[0].price;o.vid=it.variants[0].id}
     var opts=[];(it.mods||[]).forEach(function(g){g.opts.forEach(function(x){opts.push({id:x.id,az:x.az,group:g.az,avail:x.off?0:1})})});
     if(opts.length)o.opts=opts;return o}):[]}},
 s_item_avail:function(i){
@@ -1070,8 +1071,26 @@ s_branch_save:function(i){
   Object.keys(f).forEach(function(k){b[k]=f[k]});return{id:b.id}},
 s_branch_delete:function(i){needStaff(["owner"]);var id=+i.id;if(db.orders.some(function(o){return o.branch_id===id}))throw E("Bu filialda sifariş tarixçəsi var. Silmək əvəzinə \"Aktiv\" xanasını söndürün.");
   db.branches=db.branches.filter(function(b){return b.id!==id});db.admins.forEach(function(a){if(a.branch_id===id)a.branch_id=null});return{ok:true}},
+/* sadə "Menyu yarat": bir yeməyi menyuya əlavə edir; qalan menyuya toxunmur */
+s_item_add:function(i){
+  var s=needStaff(["owner","manager"]),bid=s.role==="owner"?+i.branch_id:s.branch_id,b=branch(bid);if(!b||!canBranch(s,b.id))throw E("Filial tapılmadı",404);
+  var az=cl(i.az,80);if(!az)throw E("Yeməyin adını yazın");
+  var cat=cl(i.cat,40);if(!cat)throw E("Kateqoriyanı seçin və ya yazın");
+  var price=num(i.price,0.01,9999,-1);if(price<0)throw E("Qiyməti düzgün yazın (məsələn 8.50)");
+  if(b.menu.some(function(x){return x.cat===cat&&x.az.toLowerCase()===az.toLowerCase()}))throw E("\""+cat+"\" kateqoriyasında \""+az+"\" artıq var",409);
+  var it={id:++db.ids.item,cat:cat,az:az,en:"",da:cl(i.da,200),de:"",tag:"",icon:"",img:pathOk(i.img),avail:1,mods:[],variants:[{id:++db.ids.variant,az:"",en:"",price:price,avail:1}]};
+  var at=-1;b.menu.forEach(function(x,k){if(x.cat===cat)at=k});
+  if(at>=0)b.menu.splice(at+1,0,it);else b.menu.push(it);
+  return{id:it.id,menu:menuOut(b,false)}},
+/* Stok bölməsindən qiymət dəyişmək */
+s_price:function(i){
+  var s=needStaff(["owner","manager"]),vid=+i.variant_id,hit=null;
+  db.branches.forEach(function(b){b.menu.forEach(function(it){it.variants.forEach(function(v){if(v.id===vid)hit={b:b,v:v}})})});
+  if(!hit||!canBranch(s,hit.b.id))throw E("Yemək tapılmadı",404);
+  var price=num(i.price,0.01,9999,-1);if(price<0)throw E("Qiyməti düzgün yazın (məsələn 8.50)");
+  hit.v.price=price;return{ok:true,variant_id:vid,price:price}},
 s_menu_save:function(i){
-  var s=needStaff(["owner","manager"]),b=branch(+i.branch_id);if(!b||!canBranch(s,b.id))throw E("Filial tapılmadı",404);
+  var s=needStaff(["owner"]),b=branch(+i.branch_id);if(!b||!canBranch(s,b.id))throw E("Filial tapılmadı",404);
   var items=Array.isArray(i.items)?i.items.slice(0,300):[],clean=[];
   items.forEach(function(it,n){
     if(!it)return;var az=cl(it.az,80);if(!az)throw E((n+1)+"-ci yeməyin adı (AZ) boşdur");
@@ -2243,6 +2262,15 @@ label{font-size:.78rem;font-weight:800;color:var(--muted);letter-spacing:.03em}
 .fpnote{background:rgba(156,199,122,.1);border:1px solid #4a6b33;border-radius:10px;padding:10px 12px;font-size:.85rem}
 .srow.sub{margin:-2px 0 8px 18px;padding:7px 12px;background:transparent;border-style:dashed}
 .srow.sub .nm{font-weight:600;font-size:.9rem}
+.srow .nm{flex:1 1 auto}
+.pr{display:inline-flex;align-items:center;gap:4px;flex:none;color:var(--muted);font-weight:800}
+.pr input{width:78px;padding:7px 8px;text-align:right;font-weight:800;color:var(--bone)}
+.mk{display:grid;gap:14px}
+.mkimg{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.mkimg .thumb{width:104px;height:104px}
+.mkadd{display:flex;gap:10px;align-items:baseline;justify-content:space-between;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--line)}
+.mkadd:last-of-type{border-bottom:0}
+.mkadd b{overflow-wrap:anywhere}
 .stk.s{min-height:34px;padding:5px 12px;font-size:.78rem}
 .cath{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:16px 0 8px}
 .cath .cat-h{margin:0!important}
@@ -2497,7 +2525,7 @@ function showApp(){
   S.tab="orders";S.baseline=false;renderTabs();start();pushRefresh(true)}
 /* Admin üçün ayrıca giriş səhifəsi YOXDUR: hamı (müştəri də, admin də) saytın öz "Daxil ol" pəncərəsindən girir.
    Sessiya yoxdursa / çıxış edilibsə sayta qaytarılır. */
-function resetState(){clearInterval(S.timer);S.staff=null;S.data=null;S.orders=[];S.customers=null;S.menu=null;S.stats=null;S.reviews=null;S.stock=null;S.tab="orders"}
+function resetState(){clearInterval(S.timer);S.staff=null;S.data=null;S.orders=[];S.customers=null;S.menu=null;S.stats=null;S.reviews=null;S.stock=null;S.mk=null;S.tab="orders"}
 function leave(toLogin){
   resetState();$("#app").hidden=true;$("#boot").hidden=false;
   if(window.ALOV_DEMO&&window.__alovAdmin){if(window.__alovAdmSet)window.__alovAdmSet(false);window.__alovAdmin.close();if(toLogin)location.hash="#giris";return}
@@ -2519,7 +2547,8 @@ function loadOrders(first){
 function tabList(){
   var r=S.staff.role,t=[["orders","Sifarişlər"]];
   if(r!=="staff")t.push(["stats","Statistika"]);
-  if(r!=="staff")t.push(["menu","Menyu"]);
+  if(r!=="staff")t.push(["mk","Menyu yarat"]);
+  if(r==="owner")t.push(["menu","Menyu"]);
   t.push(["stock","Stok"]);
   if(r!=="staff"){t.push(["reviews","Rəylər"]);t.push(["branch","Filial"])}
   if(r==="owner"){t.push(["branches","Filiallar"]);t.push(["admins","Adminlər"]);t.push(["customers","Müştərilər"]);t.push(["site","Sayt"])}
@@ -2539,7 +2568,7 @@ function go(tab){
   S.tab=tab;renderTabs();render()}
 function render(){
   var v=$("#view");
-  ({orders:renderOrders,stats:renderStats,stock:renderStock,reviews:renderReviews,menu:renderMenu,branch:renderBranch,branches:renderBranches,admins:renderAdmins,customers:renderCustomers,site:renderSite,pw:renderPw})[S.tab]();
+  ({orders:renderOrders,stats:renderStats,stock:renderStock,reviews:renderReviews,menu:renderMenu,mk:renderMk,branch:renderBranch,branches:renderBranches,admins:renderAdmins,customers:renderCustomers,site:renderSite,pw:renderPw})[S.tab]();
   (ROOT.host||window).scrollTo(0,0)}
 
 /* ---------- modal ---------- */
@@ -2595,6 +2624,42 @@ function branchPicker(id){
   if(S.staff.role!=="owner"||!S.data)return"";
   return '<div class="grow"><select id="'+id+'" aria-label="Filial">'+S.data.branches.map(function(b){return '<option value="'+b.id+'"'+(b.id===S.sel?" selected":"")+'>'+esc(b.name_az)+'</option>'}).join("")+'</select></div>'}
 function curBranch(){return branchById(S.staff.role==="owner"?S.sel:S.staff.branch_id)||(S.data&&S.data.branches[0])}
+/* ---------- MENYU YARAT (sadə forma) ---------- */
+function mkState(b){if(!S.mk||S.mk.bid!==b.id)S.mk={bid:b.id,az:"",da:"",cat:"",newcat:"",price:"",img:"",added:[]};return S.mk}
+function mkRead(){var m=S.mk;if(!m||!$("#mkForm"))return;
+  m.az=$("#mkAz").value;m.da=$("#mkDa").value;m.price=$("#mkPrice").value;var c=$("#mkCat");if(c)m.cat=c.value;var n=$("#mkNewCat");if(n)m.newcat=n.value}
+function renderMk(){
+  var b=curBranch(),v=$("#view");if(!b){v.innerHTML='<div class="empty">Filial yoxdur.</div>';return}
+  var m=mkState(b),cats=[];b.menu.forEach(function(it){if(it.cat&&cats.indexOf(it.cat)<0)cats.push(it.cat)});
+  if(!cats.length)m.cat="__new";else if(m.cat!=="__new"&&cats.indexOf(m.cat)<0)m.cat=cats[0];
+  var u=okurl(m.img),thumb=u?'<img src="'+u+'" alt="">':'<svg viewBox="0 0 24 30" aria-hidden="true"><use href="#flame"/></svg>';
+  var html='<div class="bar"><h2>Menyu yarat · '+esc(b.name_az)+'</h2>'+branchPicker("mkBranch")+'</div>'
+   +'<form id="mkForm" class="card mk" novalidate autocomplete="off">'
+   +'<div class="mkimg"><div class="thumb" id="mkThumb">'+thumb+'</div><div><div class="acts" style="display:flex;gap:8px;flex-wrap:wrap"><label class="btn ghost s fup" style="cursor:pointer;margin:0">Şəkil seç<input type="file" accept="image/*" id="mkUp"></label>'+(u?'<button class="btn danger s" data-act="mkrmimg" type="button">Şəkli sil</button>':'')+'</div><p class="hint" style="margin-top:6px">Şəkil məcburi deyil, amma müştəri şəkilli yeməyi daha çox sifariş edir.</p></div></div>'
+   +'<div class="f"><label for="mkAz">Yeməyin adı</label><input id="mkAz" maxlength="80" placeholder="Məsələn: Tepsi səhər yeməyi" value="'+esc(m.az)+'"></div>'
+   +'<div class="f"><label for="mkDa">Təsviri</label><textarea id="mkDa" rows="3" maxlength="200" placeholder="Nədən hazırlanıb? Məsələn: qaymaq, kolbasa, pendir, bal">'+esc(m.da)+'</textarea></div>'
+   +'<div class="row"><div class="f"><label for="mkCat">Hansı kateqoriyadır?</label><select id="mkCat">'+cats.map(function(c){return '<option value="'+esc(c)+'"'+(m.cat===c?" selected":"")+'>'+esc(c)+'</option>'}).join("")+'<option value="__new"'+(m.cat==="__new"?" selected":"")+'>+ Yeni kateqoriya yaz…</option></select></div>'
+   +'<div class="f" id="mkNewBox"'+(m.cat==="__new"?"":" hidden")+'><label for="mkNewCat">Yeni kateqoriyanın adı</label><input id="mkNewCat" maxlength="40" placeholder="Məsələn: Səhər yeməyi" value="'+esc(m.newcat)+'"></div></div>'
+   +'<div class="f"><label for="mkPrice">Qiyməti (₼)</label><input id="mkPrice" inputmode="decimal" placeholder="Məsələn: 8.50" value="'+esc(m.price)+'" style="max-width:220px"></div>'
+   +'<div class="err" id="mkErr" role="alert"></div>'
+   +'<div><button class="btn" id="mkGo" type="submit">Menyuya əlavə et</button></div>'
+   +'<p class="hint">Yemək əlavə olunan kimi müştəri menyusunda görünür və Stok bölməsinə düşür. Qiyməti sonra Stok bölməsində dəyişə bilərsiniz.</p></form>';
+  if(m.added.length)html+='<div class="card"><h3>İndi əlavə etdikləriniz</h3>'+m.added.map(function(a){return '<div class="mkadd"><span>✓ <b>'+esc(a.az)+'</b> <span class="muted">· '+esc(a.cat)+'</span></span><span><b>'+money(a.price)+'</b></span></div>'}).join("")+'<div style="margin-top:12px"><button class="btn ghost s" data-act="mkstock" type="button">Stok bölməsində bax</button></div></div>';
+  v.innerHTML=html}
+function mkSubmit(){
+  mkRead();var b=curBranch(),m=S.mk,er=$("#mkErr"),btn=$("#mkGo");er.textContent="";
+  var cat=m.cat==="__new"?m.newcat.trim():m.cat;
+  if(!m.az.trim()){er.textContent="Yeməyin adını yazın";$("#mkAz").focus();return}
+  if(!cat){er.textContent=m.cat==="__new"?"Yeni kateqoriyanın adını yazın":"Kateqoriyanı seçin";return}
+  if(!/\d/.test(m.price)){er.textContent="Qiyməti yazın (məsələn 8.50)";$("#mkPrice").focus();return}
+  btn.disabled=true;
+  API.call("s_item_add",{branch_id:b.id,az:m.az,da:m.da,cat:cat,price:m.price,img:m.img}).then(function(j){
+    b.menu=j.menu;S.menu=null;S.stock=null;
+    var it=j.menu.filter(function(x){return x.id===j.id})[0]||{az:m.az,cat:cat,variants:[{price:m.price}]};
+    m.added.unshift({az:it.az,cat:it.cat,price:it.variants[0]?it.variants[0].price:m.price});
+    m.az="";m.da="";m.price="";m.img="";m.cat=cat;m.newcat="";renderMk();
+    toast("✓ \""+it.az+"\" menyuya əlavə olundu. Stok bölməsində də görünür");
+    var f=$("#mkAz");f&&f.focus()}).catch(function(x){btn.disabled=false;er.textContent=(x&&x.message)||"Xəta baş verdi";if(x&&x.status===401)fail(x)})}
 function renderMenu(){
   var b=curBranch(),v=$("#view");if(!b){v.innerHTML='<div class="empty">Filial yoxdur.</div>';return}
   if(!S.menu||S.menuBid!==b.id){S.menu=JSON.parse(JSON.stringify(b.menu));S.menuBid=b.id;S.dirty=false}
@@ -2804,9 +2869,20 @@ function drawStock(){
   var j=S.stock,v=$("#view"),own=S.staff.role==="owner"&&S.data;
   var sel=own?'<div class="grow"><select id="stockBranch" aria-label="Filial">'+S.data.branches.map(function(b){return '<option value="'+b.id+'"'+(b.id===S.stockBid?" selected":"")+'>'+esc(b.name_az)+'</option>'}).join("")+'</select></div>':"";
   v.innerHTML='<div class="bar"><h2>Stok</h2>'+sel+'</div>'
-   +'<p class="hint" style="margin:-6px 0 12px">Menyudakı hər şey buradadır. Yemək bitəndə "Bitib" düyməsini basın: müştərinin menyusundan dərhal yox olur və sifariş verilə bilməz. Yalnız bir ölçü (məs. "Şüşə 330 ml") və ya əlavə (məs. "Pendir") bitibsə, yeməyin yanındakı "ölçü/əlavə" yazısını açıb yalnız onu bağlayın. Yenidən hazır olanda "Stokdadır" basın. Dəyişiklik anında saxlanır.</p>'
+   +'<p class="hint" style="margin:-6px 0 12px">Menyudakı hər şey buradadır. Qiyməti dəyişmək üçün yeməyin yanındakı qiymət xanasına yeni rəqəmi yazıb Enter basın (və ya xanadan çıxın): dərhal saxlanır. Yemək bitəndə "Bitib" düyməsini basın: müştərinin menyusundan dərhal yox olur və sifariş verilə bilməz. Yalnız bir ölçü (məs. "Şüşə 330 ml") və ya əlavə (məs. "Pendir") bitibsə, yeməyin yanındakı "ölçü/əlavə" yazısını açıb yalnız onu bağlayın. Yenidən hazır olanda "Stokdadır" basın. Dəyişiklik anında saxlanır.</p>'
    +'<div class="f" style="margin-bottom:12px"><input id="stockQ" type="search" placeholder="Yemək axtar…" autocomplete="off" aria-label="Yemək axtar"></div><div id="stockSum" class="muted sm" style="margin-bottom:10px"></div><div id="stockList"></div>';
   drawStockList()}
+function priceBox(vid,price,name){return '<span class="pr"><input data-pv="'+vid+'" data-nm="'+esc(name)+'" data-old="'+esc(String(price))+'" inputmode="decimal" value="'+esc(Number(price).toFixed(2))+'" aria-label="Qiymət: '+esc(name)+'"><i>₼</i></span>'}
+function priceSync(vid,price){
+  var fix=function(it){(it.variants||[]).forEach(function(v){if(v.id===vid)v.price=price})};
+  if(S.data)S.data.branches.forEach(function(b){b.menu.forEach(fix)});
+  if(S.menu)S.menu.forEach(fix);
+  if(S.stock)S.stock.items.forEach(function(x){if(x.vid===vid)x.price=price;(x.variants||[]).forEach(function(v){if(v.id===vid)v.price=price})})}
+function priceSave(el){
+  var vid=+el.getAttribute("data-pv"),old=el.getAttribute("data-old"),nm=el.getAttribute("data-nm"),val=el.value.trim();
+  if(val.replace(",",".")===old||(parseFloat(val.replace(",","."))===parseFloat(old)&&/^[\d.,]+$/.test(val)))return;
+  API.call("s_price",{variant_id:vid,price:val}).then(function(j){
+    priceSync(vid,j.price);el.value=j.price.toFixed(2);el.setAttribute("data-old",String(j.price));toast("✓ Qiymət dəyişdi: "+nm+" → "+money(j.price))}).catch(function(x){el.value=Number(old).toFixed(2);fail(x)})}
 function stkBtn(act,id,sub,av){return '<button class="stk s'+(av?"":" off")+'" data-act="'+act+'" data-id="'+id+'"'+(sub===null?"":' data-sub="'+esc(String(sub))+'"')+' data-av="'+(av?0:1)+'" type="button" aria-pressed="'+(av?"true":"false")+'"><i></i>'+(av?"Stokdadır":"Bitib")+'</button>'}
 function drawStockList(){
   var j=S.stock,box=$("#stockList");if(!j||!box)return;
@@ -2822,9 +2898,10 @@ function drawStockList(){
       var cn=x.cat||"";
       h+='<div class="cath"><div class="cat-h" style="font-size:1.1rem">'+esc(cn||"Kateqoriyasız")+'</div><div class="acts"><button class="btn ghost s" data-act="stkcat" data-cat="'+esc(cn)+'" data-av="1" type="button">Hamısı stokdadır</button><button class="btn ghost s" data-act="stkcat" data-cat="'+esc(cn)+'" data-av="0" type="button">Hamısı bitib</button></div></div>';last=x.cat}
     var vs=x.variants||[],os=x.opts||[],n=vs.length+os.length,bad=vs.concat(os).filter(function(y){return !y.avail}).length,isOpen=!!open[x.id]||(!!q&&n>0);
-    h+='<div class="srow"><span class="nm">'+esc(x.az)+(n?' <button class="linkbtn" data-act="stkopen" data-id="'+x.id+'" type="button" aria-expanded="'+isOpen+'">'+(vs.length?vs.length+" ölçü":"")+(vs.length&&os.length?" · ":"")+(os.length?os.length+" əlavə":"")+(bad?" ("+bad+" bitib)":"")+(isOpen?" ▴":" ▾")+'</button>':"")+'</span>'+stkBtn("stk",x.id,null,x.avail)+'</div>';
+    var pbox=x.vid?priceBox(x.vid,x.price,x.az):"";
+    h+='<div class="srow"><span class="nm">'+esc(x.az)+(n?' <button class="linkbtn" data-act="stkopen" data-id="'+x.id+'" type="button" aria-expanded="'+isOpen+'">'+(vs.length?vs.length+" ölçü":"")+(vs.length&&os.length?" · ":"")+(os.length?os.length+" əlavə":"")+(bad?" ("+bad+" bitib)":"")+(isOpen?" ▴":" ▾")+'</button>':"")+'</span>'+pbox+stkBtn("stk",x.id,null,x.avail)+'</div>';
     if(isOpen){
-      vs.forEach(function(v){h+='<div class="srow sub"><span class="nm">Ölçü: '+esc(v.az||"Standart")+'</span>'+stkBtn("stkv",x.id,v.id,v.avail)+'</div>'});
+      vs.forEach(function(v){h+='<div class="srow sub"><span class="nm">Ölçü: '+esc(v.az||"Standart")+'</span>'+priceBox(v.id,v.price,x.az+(v.az?" ("+v.az+")":""))+stkBtn("stkv",x.id,v.id,v.avail)+'</div>'});
       os.forEach(function(o){h+='<div class="srow sub"><span class="nm">'+esc(o.group)+': '+esc(o.az)+'</span>'+stkBtn("stko",x.id,o.id,o.avail)+'</div>'})}});
   box.innerHTML=h}
 function stockToggle(id,av){
@@ -2964,6 +3041,8 @@ ROOT.addEventListener("click",function(e){
    case"rvtoggle":API.call("s_review_toggle",{id:id2}).then(function(j){S.reviews.forEach(function(x){if(x.id===id2)x.visible=j.visible});toast(j.visible?"Rəy yenidən göstərilir":"Rəy gizlədildi");drawReviews()}).catch(fail);break;
    case"rvdel":confirmBox("Rəyi sil","Bu rəy həmişəlik silinəcək. Əvəzinə gizlətmək olar.","Sil","Geri",function(){closeModal();API.call("s_review_delete",{id:id2}).then(function(){S.reviews=S.reviews.filter(function(x){return x.id!==id2});toast("Silindi");drawReviews()}).catch(fail)});break;
    case"savemenu":saveMenu();break;
+   case"mkrmimg":mkRead();S.mk.img="";renderMk();break;
+   case"mkstock":S.stockBid=curBranch().id;go("stock");break;
    case"copymenu":var from=+$("#copyFrom").value,fb=branchById(from),cb=curBranch();confirmBox("Menyunu kopyala",cb.name_az+" filialının indiki menyusu silinib "+fb.name_az+" menyusu ilə əvəz olunacaq.","Kopyala","Geri",function(){closeModal();API.call("s_menu_copy",{from:from,to:cb.id}).then(function(){return API.call("s_data")}).then(function(j){S.data=j;S.menu=null;toast("Menyu kopyalandı");renderMenu()}).catch(fail)});break;
    case"maptest":{var mi=$("#brForm").elements.maps;var mu=mapTestUrl(mi?mi.value:"");try{window.open(mu,"_blank","noopener")}catch(e){}break}
    case"addhour":$("#hrs").insertAdjacentHTML("beforeend",hourRow({az:"",en:"",t:""}));break;
@@ -2983,11 +3062,15 @@ ROOT.addEventListener("click",function(e){
    case"addbsoc":$("#bsocs").insertAdjacentHTML("beforeend",socRow({n:"",h:"",u:""}));break;
   }
 });
-ROOT.addEventListener("input",function(e){if(S.tab==="menu"&&e.target.closest(".mi"))markDirty();else if(e.target.closest&&e.target.closest("#brForm"))markDirtyForm("branch");else if(e.target.closest&&e.target.closest("#siteForm"))markDirtyForm("site");if(e.target.id==="stockQ")drawStockList()});
+ROOT.addEventListener("input",function(e){if(e.target.closest&&e.target.closest("#mkForm"))mkRead();if(S.tab==="menu"&&e.target.closest(".mi"))markDirty();else if(e.target.closest&&e.target.closest("#brForm"))markDirtyForm("branch");else if(e.target.closest&&e.target.closest("#siteForm"))markDirtyForm("site");if(e.target.id==="stockQ")drawStockList()});
 ROOT.addEventListener("change",function(e){
   var t=e.target;
   if(t.id==="ordBranch"){S.ordBranch=+t.value;loadOrders(false).then(renderOrders).catch(fail);return}
   if(t.id==="menuBranch"||t.id==="brSel"){var nid=+t.value,tab=S.tab;var doIt=function(){S.sel=nid;S.menu=null;S.dirty=false;render()};if(S.dirty&&tab==="menu"){t.value=S.sel;confirmBox("Saxlanmamış dəyişikliklər var","Menyuda yadda saxlanmamış dəyişikliklər var. Filialı dəyişsəniz itəcək.","Davam et","Qal",function(){closeModal();doIt()})}else if(S.dirtyForm&&tab===formTab()){t.value=S.sel;confirmBox("Saxlanmamış dəyişikliklər var","Bu filialda yadda saxlanmamış dəyişikliklər var. Filialı dəyişsəniz itəcək.","Davam et","Qal",function(){closeModal();S.dirtyForm=null;doIt()})}else doIt();return}
+  if(t.id==="mkBranch"){S.sel=+t.value;S.mk=null;renderMk();return}
+  if(t.id==="mkCat"){mkRead();var nb=$("#mkNewBox");nb.hidden=t.value!=="__new";if(t.value==="__new")$("#mkNewCat").focus();return}
+  if(t.id==="mkUp"&&t.files&&t.files[0]){mkRead();toast("Şəkil yüklənir…");uploadImg(t.files[0],900).then(function(p){S.mk.img=p;renderMk();toast("Şəkil yükləndi")}).catch(fail);return}
+  if(t.getAttribute("data-pv")!==null){priceSave(t);return}
   if(t.id==="stockBranch"){S.stockBid=+t.value;renderStock();return}
   if(t.id==="statBranch"){S.statBranch=+t.value;renderStats();return}
   if(t.id==="adRole"){toggleBr();return}
@@ -2997,7 +3080,8 @@ ROOT.addEventListener("change",function(e){
   if(t.id==="galUp"&&t.files.length){var files=Array.prototype.slice.call(t.files,0,8-S.brForm.gallery.length);toast("Şəkillər yüklənir…");files.reduce(function(pr,f){return pr.then(function(){return uploadImg(f,1600).then(function(p){S.brForm.gallery.push(p)})})},Promise.resolve()).then(function(){drawImgs("gal");markDirtyForm("branch");toast("Yükləndi")}).catch(fail)}});
 ROOT.addEventListener("submit",function(e){
   var id=e.target.id;e.preventDefault();
-  if(id==="brForm")saveBranch(e);
+  if(id==="mkForm")mkSubmit();
+  else if(id==="brForm")saveBranch(e);
   else if(id==="siteForm")saveSite(e);
   else if(id==="nbForm"){
     var er2=$("#nbErr");API.call("s_branch_save",{name_az:$("#nbAz").value,name_en:$("#nbEn").value,slug:$("#nbSlug").value,active:1,delivery:1,fee:2,min_order:0}).then(function(j){return API.call("s_data").then(function(d){S.data=d;S.sel=j.id;closeModal();toast("Filial yaradıldı");renderBranches()})}).catch(function(x){er2.textContent=x.message||"Xəta"})}
