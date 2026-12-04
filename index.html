@@ -941,11 +941,13 @@ pw_reset:function(i){
   db.resets=db.resets.filter(function(x){return x!==r});return{ok:true}},
 /* QEYDİYYAT 2 ADDIMDIR: 1) məlumatlar yazılır, Gmail-ə kod gedir; 2) kod yazılır, hesab yaranır (real saytda eynidir) */
 register:function(i){
+  var REG_CODE=false;try{REG_CODE=localStorage.getItem("alov_demo_regcode")==="1"}catch(x){}
   var name=cl(i.name,60),email=cl(i.email,80).toLowerCase(),phone=norm(i.phone),pw=String(i.password||"");
   if(name.length<2)throw E("Adınızı yazın");if(!GM.test(email))throw E("Yalnız Gmail ünvanı ilə qeydiyyat olur (nümunə: ad@gmail.com)");
   if(!phone)throw E("Telefon nömrəsini düzgün yazın (nümunə: 050 123 45 67)");if(pw.length<6||pw.length>100)throw E("Parol ən azı 6 simvol olmalıdır");
   if(!i.accept)throw E("Məxfilik siyasəti və istifadə şərtləri ilə razılıq lazımdır");
   if(db.customers.some(function(c){return c.email===email})||db.admins.some(function(a){return a.email===email}))throw E("Bu Gmail artıq qeydiyyatdan keçib. Daxil olun.",409);
+  if(!REG_CODE){var c0={id:++db.ids.cust,name:name,email:email,phone:phone,pw:pw,address:cl(i.address,200),created:now(),favs:[]};db.customers.push(c0);sess.cid=c0.id;var o0=mePack(c0);o0.csrf="demo";return o0}
   var code=String(Math.floor(Math.random()*1000000));while(code.length<6)code="0"+code;
   db.pending=db.pending.filter(function(x){return x.email!==email});
   db.pending.push({email:email,name:name,phone:phone,pw:pw,address:cl(i.address,200),code:code,exp:now()+900,tries:0,created:now()});
@@ -1304,7 +1306,7 @@ az:{
  q1:"Sifarişi necə verirəm?",a1:"Filialı seçin, yeməkləri səbətə əlavə edin, telefon nömrənizi yazın, ödəniş üsulunu seçin və \"Sifariş ver\" düyməsini basın. Zəng etməyə ehtiyac yoxdur.",
  q2:"Ödəniş necə olur?",a2:"İki seçim var: nağd və ya kartla. Ödəniş sifariş çatdırılanda kuryerə və ya filialda götürəndə edilir. Saytın özündə onlayn kart ödənişi yoxdur.",
  q3:"Sifarişimi necə izləyim?",a3:"Sifariş verəndən sonra səbət pəncərəsində status xətti görünür və avtomatik yenilənir. Qeydiyyatlısınızsa, hesabınızda da izləyə bilərsiniz. Qonaq üçün: nömrə və telefonu \"Sifarişimi izlə\" formasına yazın.",
- q4:"Niyə Gmail ilə qeydiyyat?",a4:"Qeydiyyat sifariş tarixçənizi saxlayır, \"Təkrar sifariş et\" düyməsini açır, seçilmiş yeməkləri yadda saxlayır, rəy yazmağa imkan verir və növbəti sifarişdə məlumatları avtomatik doldurur. Qeydiyyat zamanı Gmail-inizə 6 rəqəmli təsdiq kodu göndərilir; kodu yazan kimi qeydiyyat tamamlanır.",
+ q4:"Niyə Gmail ilə qeydiyyat?",a4:"Qeydiyyat sifariş tarixçənizi saxlayır, \"Təkrar sifariş et\" düyməsini açır, seçilmiş yeməkləri yadda saxlayır, rəy yazmağa imkan verir və növbəti sifarişdə məlumatları avtomatik doldurur.",
  back:"Bütün filiallar",addr:"Ünvan",hours:"İş saatları",gallery:"Şəkillər",video:"Video",lb_close:"Bağla",lb_prev:"Əvvəlki",lb_next:"Növbəti",lb_photo:"Foto",lb_watch:"Videonu izlə",lb_verr:"Bu videonu açmaq mümkün olmadı.",menu:"Menyu",map:"Xəritə və yol",route:"Yol tap",
  contact:"Əlaqə",k_wa:"WhatsApp",k_addr:"Ünvan",k_hours:"İş saatları",fee:"Çatdırılma",min:"Minimum sifariş",free:"pulsuz",
  add:"Əlavə et",soldout:"Bitib",hot:"Acılı",veg:"Vegetarian",noitems:"Bu filialda hələ menyu yoxdur.",
@@ -1334,7 +1336,7 @@ az:{
  /* hesab */
  sw_t:"Başqa filial?",sw_d:"Səbətdə başqa filialın yeməkləri var. Təmizləyib bu filialdan davam edək?",sw_yes:"Bəli, təmizlə",sw_no:"Xeyr, saxla",
  au_login:"Daxil ol",au_reg:"Qeydiyyat",au_title:"Hesab",au_gmail:"Gmail ünvanı",au_pw:"Parol",au_pw6:"Parol (ən azı 6 simvol)",au_name:"Ad və soyad",
- au_gmail_h:"Yalnız @gmail.com ünvanı qəbul olunur. Ona təsdiq kodu göndəriləcək.",vf_title:"Gmail ünvanınızı təsdiqləyin",vf_h:"{m} ünvanına 6 rəqəmli təsdiq kodu göndərdik. Gmail-inizi açın, məktubdakı kodu aşağıya yazın.",vf_open:"Gmail-i aç",vf_do:"Təsdiqlə və qeydiyyatı tamamla",vf_resend:"Kodu yenidən göndər",vf_wait:"Yenidən göndər ({n} san.)",vf_back:"Gmail ünvanını dəyiş",vf_spam:"Məktub dərhal gəlir. Görünmürsə, Gmail-də “Spam” və ya “Promosyalar” qovluğuna baxın.",vf_err6:"6 rəqəmli kodu yazın",vf_resent:"Yeni kod göndərildi",au_do_login:"Daxil ol",au_do_reg:"Qeydiyyatdan keç",gmailerr:"Yalnız Gmail ünvanı yazın (nümunə: ad@gmail.com)",mailerr:"Gmail ünvanını düzgün yazın",pwerr:"Parol ən azı 6 simvol olmalıdır",
+ au_gmail_h:"Yalnız @gmail.com ünvanı qəbul olunur.",vf_title:"Gmail ünvanınızı təsdiqləyin",vf_h:"{m} ünvanına 6 rəqəmli təsdiq kodu göndərdik. Gmail-inizi açın, məktubdakı kodu aşağıya yazın.",vf_open:"Gmail-i aç",vf_do:"Təsdiqlə və qeydiyyatı tamamla",vf_resend:"Kodu yenidən göndər",vf_wait:"Yenidən göndər ({n} san.)",vf_back:"Gmail ünvanını dəyiş",vf_spam:"Məktub dərhal gəlir. Görünmürsə, Gmail-də “Spam” və ya “Promosyalar” qovluğuna baxın.",vf_err6:"6 rəqəmli kodu yazın",vf_resent:"Yeni kod göndərildi",au_do_login:"Daxil ol",au_do_reg:"Qeydiyyatdan keç",gmailerr:"Yalnız Gmail ünvanı yazın (nümunə: ad@gmail.com)",mailerr:"Gmail ünvanını düzgün yazın",pwerr:"Parol ən azı 6 simvol olmalıdır",
  accept:"{p} və {s} ilə razıyam",needaccept:"Davam etmək üçün razılığı təsdiq edin",
  welcome:"Xoş gəldiniz",logout:"Çıxış",myorders:"Sifarişlərim",noorders:"Hələ sifariş yoxdur.",save:"Yadda saxla",saved:"Saxlandı",profile:"Məlumatlarım",
  reorder:"Təkrar sifariş et",ro_done:"Səbət hazırdır: {n} məhsul əlavə olundu",ro_skip:"{n} məhsul artıq mövcud deyil və ya dəyişib",ro_none:"Bu sifarişin məhsulları artıq mövcud deyil",ro_gone:"Bu filial hazırda aktiv deyil",
@@ -1373,7 +1375,7 @@ en:{
  q1:"How do I place an order?",a1:"Choose a branch, add dishes to the cart, enter your phone number, pick a payment method and press \"Place order\". No phone call needed.",
  q2:"How does payment work?",a2:"Two options: cash or card. You pay the courier on delivery or at the branch on pickup. The site does not take card payments online.",
  q3:"How do I track my order?",a3:"After ordering, a status bar appears in the cart window and refreshes by itself. If you are registered you can also follow it in your account. As a guest, enter the number and phone in the \"Track my order\" form.",
- q4:"Why register with Gmail?",a4:"Registration keeps your order history, unlocks the \"Order again\" button, saves favourite dishes, lets you write reviews and pre-fills your details next time. While signing up we email a 6-digit confirmation code to your Gmail; type it in and you are registered.",
+ q4:"Why register with Gmail?",a4:"Registration keeps your order history, unlocks the \"Order again\" button, saves favourite dishes, lets you write reviews and pre-fills your details next time.",
  back:"All branches",addr:"Address",hours:"Opening hours",gallery:"Photos",video:"Video",lb_close:"Close",lb_prev:"Previous",lb_next:"Next",lb_photo:"Photo",lb_watch:"Watch video",lb_verr:"This video could not be opened.",menu:"Menu",map:"Map and directions",route:"Get directions",
  contact:"Contact",k_wa:"WhatsApp",k_addr:"Address",k_hours:"Opening hours",fee:"Delivery",min:"Minimum order",free:"free",
  add:"Add",soldout:"Sold out",hot:"Spicy",veg:"Vegetarian",noitems:"This branch has no menu yet.",
@@ -1397,7 +1399,7 @@ en:{
  refresh:"Refresh status",live_note:"The status refreshes automatically.",
  sw_t:"Another branch?",sw_d:"Your cart has dishes from another branch. Clear it and continue with this one?",sw_yes:"Yes, clear",sw_no:"No, keep",
  au_login:"Sign in",au_reg:"Register",au_title:"Account",au_gmail:"Gmail address",au_pw:"Password",au_pw6:"Password (at least 6 characters)",au_name:"Full name",
- au_gmail_h:"Only @gmail.com addresses are accepted. A confirmation code will be sent to it.",vf_title:"Confirm your Gmail",vf_h:"We sent a 6-digit confirmation code to {m}. Open your Gmail and type the code from the email below.",vf_open:"Open Gmail",vf_do:"Confirm and finish sign-up",vf_resend:"Resend code",vf_wait:"Resend ({n} s)",vf_back:"Change Gmail address",vf_spam:"The email arrives right away. If you cannot see it, check the “Spam” or “Promotions” folder in Gmail.",vf_err6:"Enter the 6-digit code",vf_resent:"A new code was sent",au_do_login:"Sign in",au_do_reg:"Create account",gmailerr:"Enter a Gmail address (e.g. name@gmail.com)",mailerr:"Enter your Gmail address correctly",pwerr:"Password must be at least 6 characters",
+ au_gmail_h:"Only @gmail.com addresses are accepted.",vf_title:"Confirm your Gmail",vf_h:"We sent a 6-digit confirmation code to {m}. Open your Gmail and type the code from the email below.",vf_open:"Open Gmail",vf_do:"Confirm and finish sign-up",vf_resend:"Resend code",vf_wait:"Resend ({n} s)",vf_back:"Change Gmail address",vf_spam:"The email arrives right away. If you cannot see it, check the “Spam” or “Promotions” folder in Gmail.",vf_err6:"Enter the 6-digit code",vf_resent:"A new code was sent",au_do_login:"Sign in",au_do_reg:"Create account",gmailerr:"Enter a Gmail address (e.g. name@gmail.com)",mailerr:"Enter your Gmail address correctly",pwerr:"Password must be at least 6 characters",
  accept:"I agree to the {p} and {s}",needaccept:"Please accept to continue",
  welcome:"Welcome",logout:"Sign out",myorders:"My orders",noorders:"No orders yet.",save:"Save",saved:"Saved",profile:"My details",
  reorder:"Order again",ro_done:"Your cart is ready: {n} items added",ro_skip:"{n} items are no longer available or have changed",ro_none:"The items of this order are no longer available",ro_gone:"This branch is not active right now",
