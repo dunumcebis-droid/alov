@@ -2,6 +2,13 @@
 <html lang="az"><head><meta charset="utf-8"><meta name="description" content="Alove restoranı: nümunə (demo) sayt. Masallı filialının real menyusu."><meta name="theme-color" content="#120d0b"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23120d0b'/%3E%3Cpath d='M33 8c2 9 12 14 12 27a13 13 0 0 1-26 0c0-7 4-10 6-15 3 3 4 5 5 8 3-6 4-13 3-20z' fill='%23ff5a1f'/%3E%3C/svg%3E"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><title>Alove Restoranı</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,700;1,9..144,500&family=Manrope:wght@400;500;700;800&display=swap">
+<script>
+/* köhnə kompüter rejimi: Windows XP/Vista/7, ≤2 GB yaddaşlı cihaz avtomatik; ?lite=1 məcburi aç, ?lite=0 söndür */
+(function(){try{var m=/[?&]lite=([01])/.exec(location.search),v=null;try{v=localStorage.getItem("alov_lite")}catch(e){}
+if(m){v=m[1];try{localStorage.setItem("alov_lite",v)}catch(e){}}
+var old=/Windows NT (5\.|6\.0|6\.1)/.test(navigator.userAgent||"")||(navigator.deviceMemory&&navigator.deviceMemory<=2);
+if(v==="1"||(v!=="0"&&old))document.documentElement.classList.add("lite")}catch(e){}})();
+</script>
 <style>
 /* Layout: tünd tək-sütunlu səhifə, alov aksenti; ana səhifə → filial kartları → seçilmiş filialın menyusu, səbət və xəritəsi */
 :root{
@@ -521,6 +528,15 @@ legend{font-weight:800;padding:0;margin-bottom:8px;display:flex;align-items:cent
 .sidecart{box-shadow:var(--sh-ember),var(--sh1)}
 .bstars{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:.85rem;color:var(--muted)}
 .bcard .bstars{margin-top:8px}
+/* ===== köhnə kompüter rejimi (html.lite): blur, uçqun və şüşə parıltısı yoxdur, kontrast artırılıb ===== */
+html.lite{--glass:linear-gradient(transparent,transparent);--glass-b:rgba(255,170,100,.34);--line:#5c4535;--muted:#dccfc2}
+html.lite *{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+html.lite header,html.lite .cartbar{background:#120d0b}
+html.lite .modal{background:rgba(8,5,4,.9)}html.lite .scrim{background:rgba(8,5,4,.78)}
+html.lite #embers{display:none}
+html.lite .banner .tagline svg{animation:none}
+html.lite .card,html.lite .st,html.lite .oi,html.lite .bcard,html.lite .item,html.lite .pillar-card,html.lite .adv,html.lite .qk,html.lite .banner{background:#1d1511;box-shadow:none}
+html.lite .qk{border-color:rgba(255,170,100,.4)}
 </style></head><body>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
