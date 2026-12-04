@@ -2442,6 +2442,7 @@ main{padding-block:20px 80px}
 .modal{position:fixed;inset:0;z-index:80;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.72);overflow-y:auto}
 .mbox{background:var(--coal);border:1px solid var(--line);border-radius:14px;width:min(520px,100%);padding:22px;max-height:calc(100dvh - 32px);overflow-y:auto;display:grid;gap:14px}
 .mfoot{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.rcfr{width:100%;height:min(58vh,520px);border:1px solid var(--line);border-radius:8px;background:#fff;margin:6px 0 12px}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:90;background:var(--bone);color:#1a0b04;font-weight:800;padding:12px 18px;border-radius:10px;max-width:min(92vw,460px);text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.5)}
 .toast.bad{background:var(--bad)}
 .skel{padding:60px 0;text-align:center;color:var(--muted)}
@@ -2672,6 +2673,7 @@ function orderCard(o){
   else if(o.status==="ontheway")next=[["done","Təhvil verildi","good"]];
   var acts=next.map(function(n){return '<button class="btn s '+n[2]+'" data-st="'+n[0]+'" data-id="'+o.id+'" type="button">'+n[1]+'</button>'}).join("");
   if(isActive(o))acts+='<button class="btn s danger" data-st="cancelled" data-id="'+o.id+'" type="button">Ləğv et</button>';
+  if(o.status!=="cancelled")acts+='<button class="btn s ghost" data-act="rcpt" data-id="'+o.id+'" type="button">Çek</button>';
   return '<article class="oc '+(o.status==="new"?"new":"")+'"><div class="h"><span class="code">'+esc(o.code)+'</span><span class="pill '+esc(o.status)+'">'+ST[o.status]+'</span></div>'
    +'<div class="muted sm">'+fmtTime(o.created)+' · '+ago(o.created)+(S.staff.role==="owner"?' · <b>'+esc(o.branch)+'</b>':'')+'</div>'
    +'<ul>'+o.items.map(function(i){return '<li>'+i.qty+' × '+esc(i.name)+(i.variant?' <span class="muted" style="font-weight:500">('+esc(i.variant)+')</span>':'')+(i.mods?'<div class="mod">+ '+esc(i.mods)+'</div>':'')+'</li>'}).join("")+'</ul>'
@@ -2690,14 +2692,75 @@ function renderOrders(){
   var sel="";
   if(r==="owner"&&S.data)sel='<div class="grow"><select id="ordBranch" aria-label="Filial"><option value="0">Bütün filiallar</option>'+S.data.branches.map(function(b){return '<option value="'+b.id+'"'+(b.id===S.ordBranch?" selected":"")+'>'+esc(b.name_az)+'</option>'}).join("")+'</select></div>';
   var keep=ROOT.activeElement&&ROOT.activeElement.id==="ordBranch";
-  v.innerHTML='<div class="bar"><h2>Sifarişlər</h2>'+sel+'</div>'+pushCard()
+  v.innerHTML='<div class="bar"><h2>Sifarişlər</h2>'+sel+'<button class="btn ghost s" data-act="rcset" type="button">Çek printeri</button></div>'+pushCard()
    +'<div class="stats"><div class="stat"><div class="v">'+cnt.new+'</div><div class="k">Yeni</div></div><div class="stat"><div class="v">'+cnt.active+'</div><div class="k">Aktiv</div></div><div class="stat"><div class="v">'+today.length+'</div><div class="k">Bu gün sifariş</div></div><div class="stat"><div class="v">'+money(rev)+'</div><div class="k">Bu gün məbləğ</div></div></div>'
    +'<div class="chips">'+FILTERS.map(function(f){return '<button data-filter="'+f[0]+'" aria-pressed="'+(S.filter===f[0])+'">'+f[1]+' ('+cnt[f[0]]+')</button>'}).join("")+'</div>'
    +(shown.length?'<div class="ogrid">'+shown.map(orderCard).join("")+'</div>':'<div class="empty">'+(list.length?"Bu bölmədə sifariş yoxdur.":"Hələ sifariş yoxdur. Yeni sifariş gələndə burada görünəcək, səs və bildiriş olacaq.")+'</div>')
    +'<p class="hint" style="margin-top:18px">Siyahı hər 6 saniyədə avtomatik yenilənir. Panel açıq olanda yeni sifariş üçün səs və ekran bildirişi olur. Panel bağlı olanda isə telefona bildiriş (yuxarıdakı kart) və e-poçt gəlir.</p>';
   if(keep){var e=$("#ordBranch");e&&e.focus()}}
 function setStatus(id,st){
-  API.call("s_order_status",{id:+id,status:st}).then(function(j){S.orders=S.orders.map(function(o){return o.id===j.order.id?j.order:o});updateTitle();renderTabs();renderOrders()}).catch(fail)}
+  API.call("s_order_status",{id:+id,status:st}).then(function(j){S.orders=S.orders.map(function(o){return o.id===j.order.id?j.order:o});updateTitle();renderTabs();renderOrders();if(st==="accepted"&&rcAuto())rcFrame(j.order)}).catch(fail)}
+
+/* ---------- ÇEK ÇAPI (sifariş çeki; fiskal çek deyil) ---------- */
+var RC_W={"58":"58 mm (kiçik çek printeri)","80":"80 mm (standart çek printeri)","a4":"A4 kağız (evdə sınaq üçün)"};
+function rcWidth(){var w=lsGet("alov_rcw");return RC_W[w]?w:"80"}
+function rcAuto(){return lsGet("alov_rcauto")==="1"}
+function rcDate(ts){var d=new Date(ts*1000);return pad(d.getDate())+"."+pad(d.getMonth()+1)+"."+d.getFullYear()+" "+pad(d.getHours())+":"+pad(d.getMinutes())}
+function rcMoney(n){return money(n).replace("₼","AZN")}
+function receiptHtml(o,w,bar){
+  var mm=w==="58"?58:80,fs=w==="58"?11:12,a4=w==="a4",dl=o.mode==="delivery";
+  var items=o.items.map(function(i){return '<div class="it"><span>'+i.qty+' × '+esc(i.name)+(i.variant?' ('+esc(i.variant)+')':'')+'</span><b>'+rcMoney(i.qty*i.price)+'</b></div>'+(i.mods?'<div class="md">+ '+esc(i.mods)+'</div>':'')}).join("");
+  var css='*{box-sizing:border-box}html,body{margin:0;background:#fff;color:#000}body{font:'+fs+'px/1.4 "Courier New",Courier,monospace}'
+   +'@page{margin:'+(a4?'12mm':'0')+'}'
+   +'.rc{width:'+mm+'mm;padding:4mm 3mm 7mm;margin:'+(a4?'0':'0 auto')+'}'
+   +'.c{text-align:center}.big{font-size:'+(fs+6)+'px;font-weight:700;letter-spacing:.08em}.code{font-size:'+(fs+4)+'px;font-weight:700}'
+   +'hr{border:0;border-top:1px dashed #000;margin:7px 0}.row,.it{display:flex;justify-content:space-between;gap:8px}.it{margin:3px 0}.it span{min-width:0;overflow-wrap:anywhere}.it b{white-space:nowrap}'
+   +'.md{padding-left:12px;font-size:'+(fs-1)+'px}.tot{font-size:'+(fs+3)+'px;font-weight:700}.sm{font-size:'+(fs-2)+'px}.note{border:1px solid #000;padding:3px 5px;margin:4px 0;overflow-wrap:anywhere}.w{overflow-wrap:anywhere}'
+   +'.bar{position:sticky;top:0;display:flex;gap:8px;justify-content:center;padding:10px;background:#eee;font:14px system-ui,sans-serif}.bar button{font:inherit;padding:8px 16px;border:1px solid #999;border-radius:8px;background:#fff}'
+   +'@media screen{body{background:#e6e6e6}.rc{background:#fff;margin:14px auto;border:1px solid #ccc;box-shadow:0 2px 10px rgba(0,0,0,.15)}}'
+   +'@media print{.bar{display:none}.rc{border:0;box-shadow:none}}';
+  var body=(bar?'<div class="bar"><button type="button" onclick="print()">Çap et</button><button type="button" onclick="window.close()">Bağla</button></div>':'')
+   +'<div class="rc"><div class="c big">ALOVE</div><div class="c">'+esc(o.branch)+(o.branch?' filialı':'')+'</div><div class="c sm">SİFARİŞ ÇEKİ · fiskal çek deyil</div><hr>'
+   +'<div class="row"><span class="code">'+esc(o.code)+'</span><span>'+rcDate(o.created)+'</span></div>'
+   +'<div><b>'+(dl?'ÇATDIRILMA':'ÖZÜ GÖTÜRƏCƏK')+'</b></div><hr>'
+   +'<div class="w">Ad: <b>'+esc(o.name)+'</b></div><div>Tel: <b>'+esc(fmtPhone(o.phone))+'</b></div>'+(dl?'<div class="w">Ünvan: <b>'+esc(o.address)+'</b></div>':'')
+   +(o.note?'<div class="note">Qeyd: '+esc(o.note)+'</div>':'')+'<hr>'+items+'<hr>'
+   +'<div class="row"><span>Yeməklər</span><span>'+rcMoney(o.subtotal)+'</span></div>'
+   +(dl?'<div class="row"><span>Çatdırılma</span><span>'+(o.fee>0?rcMoney(o.fee):'pulsuz')+'</span></div>':'')
+   +'<div class="row tot"><span>CƏMİ</span><span>'+rcMoney(o.total)+'</span></div>'
+   +'<div>Ödəniş: <b>'+(o.payment==="card"?'Kartla':'Nağd')+'</b></div><hr>'
+   +'<div class="c">Təşəkkür edirik!</div><div class="c sm">Alove · '+rcDate(Math.floor(Date.now()/1000))+'</div></div>'
+   +(bar?'<scr'+'ipt>addEventListener("load",function(){setTimeout(function(){try{print()}catch(e){}},400)})</scr'+'ipt>':'');
+  return '<!doctype html><html lang="az"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Çek '+esc(o.code)+'</title><style>'+css+'</style></head><body>'+body+'<div id="demoNote" style="text-align:center;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));font:500 12.5px/1.4 Manrope,system-ui,sans-serif;color:#bba99a;background:#120d0b;border-top:1px solid #3b2d24">Bu nümunə (demo) saytdır: sifarişlər və hesablar yalnız bu brauzerdə saxlanır, heç yerə göndərilmir.</div></body></html>'}
+function rcSample(){
+  var br="Nümunə";try{var b=curBranch();if(b&&b.name_az)br=b.name_az}catch(e){}
+  return{code:"#TEST",branch:br,created:Math.floor(Date.now()/1000),mode:"delivery",name:"Test Müştəri",phone:"994501234567",address:"Nümunə küçəsi 1, mənzil 5",note:"Soğan olmasın",payment:"cash",subtotal:15.5,fee:0,total:15.5,
+    items:[{name:"Toyuq dönər",variant:"Böyük",mods:"Pendir, Soğansız",qty:2,price:6.5},{name:"Ayran",variant:"",mods:"",qty:1,price:2.5}]}}
+/* düymə: yeni pəncərədə çek açılır və çap pəncərəsi özü çıxır */
+function rcOpen(o){
+  var html=receiptHtml(o,rcWidth(),true),url="",w=null;
+  try{url=URL.createObjectURL(new Blob([html],{type:"text/html;charset=utf-8"}));w=window.open(url,"_blank")}catch(e){}
+  if(!w){rcPreview(o);return}
+  setTimeout(function(){try{URL.revokeObjectURL(url)}catch(e){}},180000)}
+/* yeni pəncərə açılmayanda: panel daxilində önizləmə */
+function rcPreview(o){
+  openModal('<h3>Çek '+esc(o.code)+'</h3><iframe class="rcfr" title="Çek" srcdoc="'+esc(receiptHtml(o,rcWidth(),false))+'"></iframe><p class="muted sm">Yeni pəncərə açılmadı (brauzer onu bloklayıb ola bilər). Bu pəncərədən də çap edə bilərsiniz.</p><div class="mfoot"><button class="btn ghost" data-act="mclose" type="button">Bağla</button><button class="btn" data-act="rcprintfr" type="button">Çap et</button></div>')}
+/* gizli çərçivədən çap (avtomatik rejim): panel açıq qalır, çek printeri qoşulu olmalıdır */
+function rcFrame(o,el){
+  try{
+    var f=el||document.createElement("iframe");
+    if(!el){f.setAttribute("aria-hidden","true");f.style.cssText="position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none";
+      f.onload=function(){try{f.contentWindow.focus();f.contentWindow.print()}catch(e){toast("Çap pəncərəsi açılmadı",true)}setTimeout(function(){try{f.remove()}catch(e){}},90000)};
+      f.srcdoc=receiptHtml(o,rcWidth(),false);document.body.appendChild(f)}
+    else{f.contentWindow.focus();f.contentWindow.print()}
+  }catch(e){toast("Çap açılmadı",true)}}
+function rcSettings(){
+  var w=rcWidth();
+  openModal('<h3>Çek printeri</h3>'
+   +'<div class="f"><label for="rcW">Kağız eni</label><select id="rcW">'+Object.keys(RC_W).map(function(k){return '<option value="'+k+'"'+(k===w?" selected":"")+'>'+esc(RC_W[k])+'</option>'}).join("")+'</select></div>'
+   +'<label class="chk" style="margin:12px 0"><input type="checkbox" id="rcAuto"'+(rcAuto()?" checked":"")+'> Sifarişi "Qəbul et" edəndə çek avtomatik çıxsın</label>'
+   +'<p class="muted sm">Hər cihaz üçün ayrıca saxlanır. Çek printeri bu cihaza qoşulu olmalıdır. Avtomatik çap kompüterdə (Chrome) işləyir; telefonda sifariş kartındakı "Çek" düyməsindən istifadə edin. Bu, sifariş çekidir, fiskal (kassa) çek deyil.</p>'
+   +'<div class="mfoot"><button class="btn ghost" data-act="mclose" type="button">Bağla</button><button class="btn" data-act="rctest" type="button">Sınaq çeki</button></div>')}
 
 /* ---------- şəkil yükləmə ---------- */
 function shrink(file,max){return new Promise(function(res,rej){var img=new Image(),u=URL.createObjectURL(file);img.onload=function(){var r=Math.min(1,max/Math.max(img.width,img.height)),c=document.createElement("canvas");c.width=Math.max(1,Math.round(img.width*r));c.height=Math.max(1,Math.round(img.height*r));c.getContext("2d").drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(function(b){b?res(b):rej(new Error("Şəkil çevrilmədi"))},"image/jpeg",.85)};img.onerror=function(){URL.revokeObjectURL(u);rej(new Error("Şəkil oxunmadı"))};img.src=u})}
@@ -3121,6 +3184,10 @@ ROOT.addEventListener("click",function(e){
   var a=el.getAttribute("data-act"),i=+el.getAttribute("data-i"),id2=+el.getAttribute("data-id");
   switch(a){
    case"mclose":closeModal();break;
+   case"rcset":rcSettings();break;
+   case"rctest":rcOpen(rcSample());break;
+   case"rcpt":var ro=S.orders.filter(function(x){return x.id===id2})[0];ro&&rcOpen(ro);break;
+   case"rcprintfr":rcFrame(null,$(".rcfr",$("#mdlBox")));break;
    case"cfyes":closeModal();var f=cfCb;cfCb=null;f&&f();break;
    case"additem":syncMenu();S.menu.push({cat:(S.menu.length?S.menu[S.menu.length-1].cat:""),az:"Yeni yemək",en:"",da:"",de:"",tag:"",icon:"flame",img:"",avail:1,mods:[],variants:[{az:"",en:"",price:"0"}]});markDirty();renderMenu();var cards=$$(".mi");cards[cards.length-1].scrollIntoView({block:"center"});break;
    case"rmitem":syncMenu();var nm=S.menu[i].az;confirmBox("Yeməyi sil","\""+nm+"\" menyudan silinəcək (yadda saxlayanda).","Sil","Geri",function(){closeModal();S.menu.splice(i,1);markDirty();renderMenu()});break;
@@ -3168,6 +3235,8 @@ ROOT.addEventListener("click",function(e){
 });
 ROOT.addEventListener("input",function(e){if(e.target.id==="mkQ"){if(S.mk)S.mk.q=e.target.value;drawMkList();return}if(e.target.closest&&e.target.closest("#mkForm"))mkRead();if(S.tab==="menu"&&e.target.closest(".mi"))markDirty();else if(e.target.closest&&e.target.closest("#brForm"))markDirtyForm("branch");else if(e.target.closest&&e.target.closest("#siteForm"))markDirtyForm("site");if(e.target.id==="stockQ")drawStockList()});
 ROOT.addEventListener("change",function(e){
+  var rt=e.target;if(rt&&rt.id==="rcW"){lsSet("alov_rcw",rt.value);toast("Saxlandı");return}
+  if(rt&&rt.id==="rcAuto"){lsSet("alov_rcauto",rt.checked?"1":"0");toast(rt.checked?"Avtomatik çap açıldı":"Avtomatik çap söndürüldü");return}
   var t=e.target;
   if(t.id==="ordBranch"){S.ordBranch=+t.value;loadOrders(false).then(renderOrders).catch(fail);return}
   if(t.id==="menuBranch"||t.id==="brSel"){var nid=+t.value,tab=S.tab;var doIt=function(){S.sel=nid;S.menu=null;S.dirty=false;render()};if(S.dirty&&tab==="menu"){t.value=S.sel;confirmBox("Saxlanmamış dəyişikliklər var","Menyuda yadda saxlanmamış dəyişikliklər var. Filialı dəyişsəniz itəcək.","Davam et","Qal",function(){closeModal();doIt()})}else if(S.dirtyForm&&tab===formTab()){t.value=S.sel;confirmBox("Saxlanmamış dəyişikliklər var","Bu filialda yadda saxlanmamış dəyişikliklər var. Filialı dəyişsəniz itəcək.","Davam et","Qal",function(){closeModal();S.dirtyForm=null;doIt()})}else doIt();return}
@@ -3212,4 +3281,4 @@ if(window.ALOV_DEMO){window.__alovAdminEnter=enter;var sl=$("#siteLink");if(sl)s
 else enter();
 })();
 </script>
-<div id="demoNote" style="text-align:center;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));font:500 12.5px/1.4 Manrope,system-ui,sans-serif;color:#bba99a;background:#120d0b;border-top:1px solid #3b2d24">Bu nümunə (demo) saytdır: sifarişlər və hesablar yalnız bu brauzerdə saxlanır, heç yerə göndərilmir.</div></body></html>
+</body></html>
